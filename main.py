@@ -5,9 +5,9 @@ import time
 import asyncio
 import traceback
 import discord
+from discord import Client, Intents
 from utils.cloner import Cloner, logs
 from utils.panel import Panel, Panel_Run
-from discord import Client, Intents
 from rich.prompt import Prompt, Confirm
 from time import sleep
 
@@ -18,16 +18,85 @@ os.system('cls' if os.name == 'nt' else 'clear')
 
 client = None
 
+# ======================================================================
+#  إعدادات البصمة — مطابقة تماماً لأداة JS (Chrome 159 / Android 10)
+#  ⚠️ هذه القيم يجب أن تطابق المتصفح الذي نسخت منه التوكن
+# ======================================================================
+FINGERPRINT = {
+    "user_agent": (
+        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36"
+    ),
+    # ترويسات Client Hints — ضرورية لتطابق Chrome Mobile على Android
+    "sec_ch_ua": '"Chromium";v="159", "Google Chrome";v="159", "Not?A_Brand";v="24"',
+    "sec_ch_ua_mobile": "?1",              # ?1 = موبايل
+    "sec_ch_ua_platform": '"Android"',     # منصة أندرويد
+    "accept_language": "ar,en-US;q=0.9,en;q=0.8",
+    # رقم build حديث (مستخرج من discord.com/app)
+    "client_build_number": 700817,
+    # خصائص super properties (تُرسل ضمن X-Super-Properties)
+    "os": "Android",
+    "browser": "Chrome",
+    "device": "",
+    "client_version": "0.0.327",
+}
+
+
+def build_headers():
+    """يبني ترويسات REST المطابقة لمتصفح Chrome Mobile على Android."""
+    return {
+        "User-Agent": FINGERPRINT["user_agent"],
+        "Accept-Language": FINGERPRINT["accept_language"],
+        "Sec-CH-UA": FINGERPRINT["sec_ch_ua"],
+        "Sec-CH-UA-Mobile": FINGERPRINT["sec_ch_ua_mobile"],
+        "Sec-CH-UA-Platform": FINGERPRINT["sec_ch_ua_platform"],
+        "Origin": "https://discord.com",
+        "Referer": "https://discord.com/channels/@me",
+    }
+
+
+def build_super_properties():
+    """
+    X-Super-Properties يُرسل مع كل طلب إلى دسكورد.
+    يجب أن يحتوي os/browser/build_number المطابقة للبصمة.
+    """
+    import base64
+    sp = {
+        "os": FINGERPRINT["os"],
+        "browser": FINGERPRINT["browser"],
+        "device": FINGERPRINT["device"],
+        "system_locale": FINGERPRINT["accept_language"],
+        "browser_user_agent": FINGERPRINT["user_agent"],
+        "browser_version": "159.0.0.0",
+        "os_version": "10",
+        "referrer": "",
+        "referring_domain": "",
+        "referrer_current": "",
+        "referring_domain_current": "",
+        "release_channel": "stable",
+        "client_build_number": FINGERPRINT["client_build_number"],
+        "client_event_source": None,
+    }
+    return base64.b64encode(json.dumps(sp, separators=(",", ":")).encode()).decode()
+
 
 # ----------------------------------------------------------------------
-# إنشاء العميل مع دعم البروكسي (HTTP/HTTPS/SOCKS5)
+#  إنشاء العميل مع دعم البروكسي (HTTP/HTTPS/SOCKS5)
 # ----------------------------------------------------------------------
 def build_client(config):
     proxy_cfg = config.get("proxy", {}) or {}
 
+    # بناء الترويسات الكاملة + super properties
+    headers = build_headers()
+    headers["X-Super-Properties"] = build_super_properties()
+
     if not proxy_cfg.get("enabled"):
         print("> No proxy configured. Connecting directly...")
-        return Client(intents=Intents.all())
+        return Client(
+            intents=Intents.all(),
+            headers=headers,
+            user_agent=FINGERPRINT["user_agent"],
+        )
 
     ptype = (proxy_cfg.get("type") or "http").lower().strip()
     host = (proxy_cfg.get("host") or "").strip()
@@ -37,7 +106,11 @@ def build_client(config):
 
     if not host or not port:
         print("> Proxy enabled but host/port missing. Connecting directly...")
-        return Client(intents=Intents.all())
+        return Client(
+            intents=Intents.all(),
+            headers=headers,
+            user_agent=FINGERPRINT["user_agent"],
+        )
 
     print(f"> Using {ptype.upper()} proxy at {host}:{port}")
 
@@ -46,7 +119,11 @@ def build_client(config):
             from aiohttp_socks import ProxyConnector, ProxyType
         except ImportError:
             print("> aiohttp_socks غير مثبتة. نفّذ: pip install aiohttp_socks")
-            return Client(intents=Intents.all())
+            return Client(
+                intents=Intents.all(),
+                headers=headers,
+                user_agent=FINGERPRINT["user_agent"],
+            )
 
         connector = ProxyConnector(
             proxy_type=ProxyType.SOCKS5 if ptype == "socks5" else ProxyType.SOCKS4,
@@ -56,14 +133,24 @@ def build_client(config):
             password=password or None,
             rdns=True,
         )
-        return Client(intents=Intents.all(), connector=connector)
+        return Client(
+            intents=Intents.all(),
+            connector=connector,
+            headers=headers,
+            user_agent=FINGERPRINT["user_agent"],
+        )
 
     if user and password:
         proxy_url = f"{ptype}://{user}:{password}@{host}:{port}"
     else:
         proxy_url = f"{ptype}://{host}:{port}"
 
-    return Client(intents=Intents.all(), proxy=proxy_url)
+    return Client(
+        intents=Intents.all(),
+        proxy=proxy_url,
+        headers=headers,
+        user_agent=FINGERPRINT["user_agent"],
+    )
 
 
 def clear(option=False):
@@ -132,6 +219,9 @@ async def clone_server():
 # ----------------------------------------------------------------------
 async def on_ready():
     clear(True)
+    print(f"> Logged in as {client.user}")
+    print(f"> Fingerprint UA: {FINGERPRINT['user_agent'][:70]}...")
+    print(f"> Build number: {FINGERPRINT['client_build_number']}")
     try:
         await clone_server()
     except Exception as e:
@@ -181,7 +271,7 @@ class ClonerBot:
         if enable:
             ptype = Prompt.ask(
                 "> Proxy type [http/https/socks5/socks4]",
-                default=self.data["proxy"].get("type", "http"),
+                default=self.data["proxy"].get("type", "http") or "http",
             ).lower().strip()
             host = Prompt.ask(
                 "> Proxy host (e.g. 127.0.0.1)",
@@ -220,11 +310,12 @@ class ClonerBot:
 
     def main(self):
         self.clear()
-        if self.data["token"] == False:
+        if self.data["token"] == False or not self.data.get("token"):
             self.TOKEN = Prompt.ask("\n> Enter your Token")
             sleep(0.5)
         else:
             print("> Token Found")
+            self.TOKEN = self.data["token"]
         self.clear()
 
         edit_settings = Confirm.ask("\n> Do you want to edit the settings?")
@@ -272,8 +363,16 @@ if __name__ == "__main__":
         traceback.print_exc()
 
     try:
-        client.run(TOKEN, bot=False)
+        # ⚠️ discord.py-self: لا تستخدم bot=False
+        client.run(TOKEN)
         clear()
+    except discord.LoginFailure as e:
+        print(f"> [LoginFailure] {e}")
+        print("> التوكن غير صالح أو بصمة العميل غير مطابقة.")
+        print("> تأكد من: 1) USER_AGENT 2) Sec-CH-UA 3) client_build_number 4) X-Super-Properties")
+        data["token"] = False
+        with open("./utils/config.json", "w") as json_file:
+            json.dump(data, json_file, indent=4)
     except Exception as e:
         print(e)
         print("> Invalid Token or Proxy Error")
