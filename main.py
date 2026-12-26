@@ -5,7 +5,7 @@ import time
 import asyncio
 import traceback
 import discord
-from discord import Client, Intents
+from discord import Client
 from utils.cloner import Cloner, logs
 from utils.panel import Panel, Panel_Run
 from rich.prompt import Prompt, Confirm
@@ -27,14 +27,11 @@ FINGERPRINT = {
         "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 "
         "(KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36"
     ),
-    # ترويسات Client Hints — ضرورية لتطابق Chrome Mobile على Android
     "sec_ch_ua": '"Chromium";v="159", "Google Chrome";v="159", "Not?A_Brand";v="24"',
-    "sec_ch_ua_mobile": "?1",              # ?1 = موبايل
-    "sec_ch_ua_platform": '"Android"',     # منصة أندرويد
+    "sec_ch_ua_mobile": "?1",
+    "sec_ch_ua_platform": '"Android"',
     "accept_language": "ar,en-US;q=0.9,en;q=0.8",
-    # رقم build حديث (مستخرج من discord.com/app)
     "client_build_number": 700817,
-    # خصائص super properties (تُرسل ضمن X-Super-Properties)
     "os": "Android",
     "browser": "Chrome",
     "device": "",
@@ -56,10 +53,7 @@ def build_headers():
 
 
 def build_super_properties():
-    """
-    X-Super-Properties يُرسل مع كل طلب إلى دسكورد.
-    يجب أن يحتوي os/browser/build_number المطابقة للبصمة.
-    """
+    """X-Super-Properties يُرسل مع كل طلب إلى دسكورد."""
     import base64
     sp = {
         "os": FINGERPRINT["os"],
@@ -82,18 +76,17 @@ def build_super_properties():
 
 # ----------------------------------------------------------------------
 #  إنشاء العميل مع دعم البروكسي (HTTP/HTTPS/SOCKS5)
+#  ✅ بدون Intents — discord.py-self لا يحتاجها
 # ----------------------------------------------------------------------
 def build_client(config):
     proxy_cfg = config.get("proxy", {}) or {}
 
-    # بناء الترويسات الكاملة + super properties
     headers = build_headers()
     headers["X-Super-Properties"] = build_super_properties()
 
     if not proxy_cfg.get("enabled"):
         print("> No proxy configured. Connecting directly...")
         return Client(
-            intents=Intents.all(),
             headers=headers,
             user_agent=FINGERPRINT["user_agent"],
         )
@@ -107,7 +100,6 @@ def build_client(config):
     if not host or not port:
         print("> Proxy enabled but host/port missing. Connecting directly...")
         return Client(
-            intents=Intents.all(),
             headers=headers,
             user_agent=FINGERPRINT["user_agent"],
         )
@@ -120,7 +112,6 @@ def build_client(config):
         except ImportError:
             print("> aiohttp_socks غير مثبتة. نفّذ: pip install aiohttp_socks")
             return Client(
-                intents=Intents.all(),
                 headers=headers,
                 user_agent=FINGERPRINT["user_agent"],
             )
@@ -134,7 +125,6 @@ def build_client(config):
             rdns=True,
         )
         return Client(
-            intents=Intents.all(),
             connector=connector,
             headers=headers,
             user_agent=FINGERPRINT["user_agent"],
@@ -146,7 +136,6 @@ def build_client(config):
         proxy_url = f"{ptype}://{host}:{port}"
 
     return Client(
-        intents=Intents.all(),
         proxy=proxy_url,
         headers=headers,
         user_agent=FINGERPRINT["user_agent"],
@@ -180,7 +169,6 @@ async def clone_server():
         print("> [ERROR] لم يتم العثور على السيرفر الهدف. تحقق من الـ ID.")
         return
 
-    # كل مرحلة محمية بشكل مستقل حتى لا يوقف فشل أحدها البقية
     try:
         await Cloner.guild_create(guild_to, guild_from)
     except Exception as e:
@@ -363,7 +351,7 @@ if __name__ == "__main__":
         traceback.print_exc()
 
     try:
-        # ⚠️ discord.py-self: لا تستخدم bot=False
+        # ⚠️ discord.py-self: لا تستخدم bot=False ولا Intents
         client.run(TOKEN)
         clear()
     except discord.LoginFailure as e:
